@@ -18,7 +18,7 @@ const items = [];
 for (let i = 0; i < 40; i++) {
   const scanTime = new Date(now - Math.floor((i / 40) * 29 * 86400000) - 3600000).toISOString();
   const scanId = randomUUID();
-  const type = i % 5 === 0 ? 'pentest' : 'sast';
+  const type = i % 5 === 0 ? 'PENTEST' : 'SAST';
   const high = i % 4 === 0 ? 0 : (i % 3) + 1;
   const medium = (i * 3) % 5;
   const low = i % 2;
@@ -26,10 +26,10 @@ for (let i = 0; i < 40; i++) {
     repo: REPO, scanKey: `${scanTime}#${scanId}`, scanTime, scanId, type,
     sha: randomBytes(20).toString('hex'),
     status: high > 0 ? 'fail' : 'pass',
-    high, medium, low,
+    counts: { high, medium, low },
     ttl: Math.floor(now / 1000) + 90 * 86400,
   };
-  if (type === 'sast') {
+  if (type === 'SAST') {
     item.pr = (i % 6) + 1;
     item.repoPr = `${REPO}#${item.pr}`;
   }

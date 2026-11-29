@@ -143,3 +143,8 @@ Fingerprint = hash of rule ID + file path + normalized code line, without the li
 Demo repo branch protection on `main`:
 - Now: require a pull request with 1 approval.
 - Once the webhook, SAST worker, and notifier run in production: also require the `safemerge/sast` status check, with no bypassing.
+
+### Scans item fields (written by the SAST worker and pentest results, read by the dashboard API)
+repo, scanKey (scanTime#scanId), scanId, scanTime, type ("SAST" or "PENTEST"), sha, status ("pass" or "fail"),
+counts { high, medium, low }, reportKey (reports/{repo}/{scanId}.json), ttl.
+SAST scans also have pr and repoPr ("owner/repo#42") for the byPr index.

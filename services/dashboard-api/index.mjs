@@ -35,7 +35,7 @@ export function counts(item) {
 
 // Hide table keys from the response, and say whether a report exists.
 function publicScan(item) {
-  const { repo, scanKey, repoPr, ttl, reportKey, ...rest } = item;
+  const { repo, scanKey, repoPr, ttl, reportKey, deliveryId, ...rest } = item;
   const [timeFromKey, idFromKey] = (scanKey || '').split('#');
   return {
     ...rest,
@@ -81,7 +81,7 @@ async function recentScans(repo, days, type) {
     ExpressionAttributeValues: { ':r': repo, ':since': sinceIso(days) },
     ScanIndexForward: false,
   }, 1000);
-  return type ? items.filter((i) => i.type === type) : items;
+  return type ? items.filter((i) => String(i.type || '').toLowerCase() === type) : items;
 }
 
 export const handler = async (event) => {
@@ -99,8 +99,8 @@ export const handler = async (event) => {
     if (rest.length === 1 && (rest[0] === 'scans' || rest[0] === 'trends')) {
       const days = parseDays(q.days);
       if (!days) return json(400, { error: 'days must be a whole number from 1 to 90' });
-      if (q.type && !['sast', 'pentest'].includes(q.type)) return json(400, { error: 'type must be sast or pentest' });
-      const items = await recentScans(repo, days, q.type);
+      if (q.type && !['sast', 'pentest'].includes(q.type.toLowerCase())) return json(400, { error: 'type must be sast or pentest' });
+      const items = await recentScans(repo, days, q.type?.toLowerCase());
       if (rest[0] === 'scans') return json(200, { repo, days, count: items.length, scans: items.map(publicScan) });
       return json(200, { repo, days, trends: dailyTrends(items) });
     }

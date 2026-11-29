@@ -28,3 +28,16 @@ module "notifier" {
   github_token_arn = module.secrets.github_token_arn
   dlq_arn          = module.queues.scan_jobs_dlq_arn
 }
+
+module "monitoring" {
+  source      = "../../modules/monitoring"
+  prefix      = "sm-dev"
+  alert_email = var.alert_email
+  lambda_functions = {
+    webhook       = module.webhook.function_name
+    notifier      = module.notifier.function_name
+    dashboard_api = module.dashboard_api.function_name
+  }
+  scan_queue_name = element(split(":", module.queues.scan_jobs_arn), 5)
+  dlq_name        = element(split(":", module.queues.scan_jobs_dlq_arn), 5)
+}

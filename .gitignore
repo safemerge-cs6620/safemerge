@@ -17,3 +17,4 @@ node_modules/
 *~
 .build/
 c3x-usage.yml
+*.auto.tfvars

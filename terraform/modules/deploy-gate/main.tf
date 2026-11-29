@@ -320,10 +320,19 @@ resource "aws_sfn_state_machine" "gate" {
           Overrides = {
             ContainerOverrides = [{
               Name = "pentest"
-              Environment = [{
-                Name      = "TARGET_URL"
-                "Value.$" = "States.Format('http://{}:4000', $.described.Tasks[0].Containers[0].NetworkInterfaces[0].PrivateIpv4Address)"
-              }]
+               Environment = [
+                {
+                  Name      = "TARGET_URL"
+                  "Value.$" = "States.Format('http://{}:4000', $.described.Tasks[0].Containers[0].NetworkInterfaces[0].PrivateIpv4Address)"
+                },
+                # S2-2: only targets inside the VPC can be scanned, and results are saved
+                { Name = "ALLOWED_TARGETS", Value = data.aws_vpc.default.cidr_block },
+                { Name = "REPO", "Value.$" = "$.repo" },
+                { Name = "COMMIT_SHA", "Value.$" = "$.commitSha" },
+                { Name = "MODE", "Value.$" = "$.mode" },
+                { Name = "SCANS_TABLE", Value = var.scans_table },
+                { Name = "REPORTS_BUCKET", Value = var.reports_bucket }
+              ]
             }]
           }
         }

@@ -145,3 +145,10 @@ Fingerprint = hash of rule ID + file path + normalized code line, without the li
 Demo repo branch protection on `main`:
 - Now: require a pull request with 1 approval.
 - Once the webhook, SAST worker, and notifier run in production: also require the `safemerge/sast` status check, with no bypassing.
+
+### Pentest allowlist and results (S2-2)
+The pentest task only scans http://<IPv4>:4000 inside ALLOWED_TARGETS (the VPC range, set by the deploy gate).
+Hostnames, public addresses, other ports, https, and an empty allowlist are refused, in run-scan.sh and in the scanner's /scan routes.
+Each run saves its report to S3 and a Scans item with type "PENTEST" (FAIL results count by severity, WARNING counts as low).
+Pentest task exit codes: 0 pass, 1 high findings (the gate fails), 2 scan or save error, 4 target refused.
+FAIL_ON_FINDINGS=false saves results but exits 0.

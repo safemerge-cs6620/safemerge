@@ -19,3 +19,13 @@ variable "max_health_polls" {
   default     = 30
   description = "How many 10-second polls to wait for the staging task to become healthy"
 }
+
+variable "scans_table" {
+  type        = string
+  description = "Scans table where each pentest run is saved (type PENTEST)"
+}
+
+variable "reports_bucket" {
+  type        = string
+  description = "Private bucket for full pentest reports"
+}

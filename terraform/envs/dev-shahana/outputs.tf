@@ -4,3 +4,4 @@ output "dlq_url" { value = module.queues.scan_jobs_dlq_url }
 output "notifier_function_name" { value = module.notifier.function_name }
 output "scans_table" { value = module.data.scans_table }
 output "reports_bucket" { value = module.reports.bucket_name }
+output "dashboard_url" { value = module.dashboard.dashboard_url }

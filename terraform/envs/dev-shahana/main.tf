@@ -41,3 +41,22 @@ module "reports" {
   prefix     = "sm-dev"
   account_id = data.aws_caller_identity.me.account_id
 }
+
+module "dashboard" {
+  source             = "../../modules/dashboard"
+  prefix             = "sm-dev"
+  lab_role_arn       = data.aws_iam_role.lab.arn
+  oauth_secret_arn   = module.secrets.github_oauth_arn
+  session_secret_arn = module.secrets.session_secret_arn
+  allowed_users      = "shahana-neu"
+}
+
+module "dashboard_api" {
+  source            = "../../modules/dashboard-api"
+  prefix            = "sm-dev"
+  lab_role_arn      = data.aws_iam_role.lab.arn
+  api_id            = module.dashboard.api_id
+  api_execution_arn = module.dashboard.api_execution_arn
+  scans_table       = module.data.scans_table
+  reports_bucket    = module.reports.bucket_name
+}

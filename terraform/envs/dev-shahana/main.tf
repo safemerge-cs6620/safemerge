@@ -28,3 +28,16 @@ module "notifier" {
   github_token_arn = module.secrets.github_token_arn
   dlq_arn          = module.queues.scan_jobs_dlq_arn
 }
+
+data "aws_caller_identity" "me" {}
+
+module "data" {
+  source = "../../modules/data"
+  prefix = "sm-dev"
+}
+
+module "reports" {
+  source     = "../../modules/reports"
+  prefix     = "sm-dev"
+  account_id = data.aws_caller_identity.me.account_id
+}

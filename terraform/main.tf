@@ -50,11 +50,12 @@ module "ecs" {
 }
 
 module "deploy_gate" {
-  source       = "./modules/deploy-gate"
-  prefix       = local.prefix
-  lab_role_arn = data.aws_iam_role.lab.arn
-  scans_table    = module.data.scans_table
-  reports_bucket = module.reports.bucket_name
+  source                 = "./modules/deploy-gate"
+  prefix                 = local.prefix
+  lab_role_arn           = data.aws_iam_role.lab.arn
+  notifier_function_name = "${local.prefix}-notifier"
+  scans_table            = module.data.scans_table
+  reports_bucket         = module.reports.bucket_name
   task_tags = {
     project = "safemerge"
     env     = var.env

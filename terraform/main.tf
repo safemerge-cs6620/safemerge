@@ -79,6 +79,7 @@ module "sast_worker" {
   ecr_repository_url     = module.ecr.repository_urls["safemerge-sast"]
   image_tag              = var.sast_image_tag
   scans_table_name       = module.data.scans_table
+  findings_table_name    = module.data.findings_table
   reports_bucket_name    = module.reports.bucket_name
   github_token_secret_id = module.secrets.github_token_arn
   notifier_function_name = module.notifier.function_name

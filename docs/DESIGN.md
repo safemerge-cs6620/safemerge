@@ -17,10 +17,11 @@ SafeMerge is a security platform for software teams that use AI coding assistant
 |---|---|---|
 | IAM | Only LabRole | Every Lambda, ECS task, Step Functions state machine, and scheduler uses LabRole. Terraform never creates IAM roles. |
 | ECS Fargate | Works | Staging and pentest run as Fargate tasks |
+| Lambda container images | Works | The SAST worker runs as a container image (Lambda Web Adapter, `--provenance=false`) |
 | CloudFront | Blocked | Dashboard is served by a Lambda behind an API Gateway HTTP API (public HTTPS URL) |
-| Cognito | Blocked | GitHub OAuth login in the dashboard Lambda: allowlist of team usernames, HMAC-signed HttpOnly session cookie (8 hours), state cookie against forged logins |
-| Step Functions starting Fargate | Works (tested in S2-1, and in prod at about 1 min 45 s per gate run) | Deploy gate uses ecs:runTask.sync for the pentest task |
-| Session credentials | Expire every few hours | Refresh GitHub Actions secrets each session |
+| Cognito | Blocked | GitHub OAuth login in the dashboard Lambda: allowlist of team usernames, HMAC-signed HttpOnly session cookie (8 hours), state cookie against forged logins. The same Lambda is the API Gateway authorizer for `/api` routes. |
+| Step Functions starting Fargate | Works (about 1 min 54 s per automatic gate run in prod) | Deploy gate uses ecs:runTask.sync for the pentest task |
+| Session credentials | Expire every few hours | After each new session, update `~/.aws/credentials`, then set the GitHub Actions secrets with `gh secret set` (see Conventions) |
 | S3 bucket creation in Terraform | Blocked (object lock read is denied) | Create buckets with a CLI script, then manage their settings in Terraform |
 | Lab resets | Can delete everything in the account | Every resource must be in Terraform or a script, so it can be rebuilt |
 
@@ -28,9 +29,9 @@ Region: us-east-1.
 
 ## Architecture
 - **GitHub** sends signed webhooks to **API Gateway** (HTTPS). GitHub Actions builds images.
-- **4 Lambdas:** webhook receiver, SAST worker (container image), dashboard (page, login, and API), notifier.
+- **Lambdas:** webhook receiver, SAST worker (container image), notifier, dashboard (page, login, and the authorizer for `/api` routes), dashboard API (scan data, behind the authorizer).
 - **SQS** with a **dead-letter queue**: 3 retries, then the notifier posts an `error` status. PR scans fail closed.
-- **Step Functions** deploy gate: register a task definition with the new image, start staging, wait until healthy and read its private IP, run the pentest task and wait, stop staging. Every state has a timeout and a Catch that routes to teardown.
+- **Step Functions** deploy gate: register a task definition with the new image, start staging, wait until healthy and read its private IP, run the pentest task and wait, stop staging, then post the `safemerge/deploy-gate` status. Every state has a timeout and a Catch that routes to teardown.
 - **ECS Fargate**, two separate tasks in public subnets. `staging-sg` allows TCP 4000 only from `pentest-sg`. The pentest targets staging's private IP. Public IPs are for outbound only. No NAT Gateway.
 - The SAST worker runs outside the VPC. It needs the GitHub API and never talks to staging.
 - **DynamoDB** (Repos, Scans, Findings), **S3** (private reports, 15-minute pre-signed URLs), **Secrets Manager**, **ECR** (SHA-tagged images), **SNS** (email alerts), **EventBridge Scheduler** (nightly runs), **CloudWatch** (logs, metrics, alarms).
@@ -54,7 +55,7 @@ The SAST worker lists the PR's changed files itself, so the webhook replies with
 ```
 `mode` is `deploy` or `nightly`.
 
-`commitSha` is the full 40-character `GITHUB_SHA`, because the notifier only accepts a full sha. The image tag stays the 7-character short sha. The deploy gate posts the `safemerge/deploy-gate` commit status itself through the notifier (the `notifier_function_name` variable): `success` when the pentest exits 0 and staging is stopped, `failure` when it exits 1, and `error` for anything else (exit 2 or 3, staging not healthy, a teardown or Step Functions error).
+`commitSha` is the full 40-character `GITHUB_SHA`, because the notifier only accepts a full sha. The image tag stays the 7-character short sha. The demo repo's workflow starts the gate after pushing the image. The gate posts the `safemerge/deploy-gate` commit status itself through the notifier: `success` when the pentest exits 0 and staging is stopped, `failure` when it exits 1, and `error` for anything else (exit 2, 3 or 4, staging not healthy, a teardown or Step Functions error). The demo repo's production deploy job runs only on a `success` status for the commit at the head of `main`.
 
 ### Notifier input (owner: Shahana)
 ```json
@@ -63,17 +64,20 @@ The SAST worker lists the PR's changed files itself, so the webhook replies with
   "targetUrl": "https://<dashboard>/scans/<scanId>",
   "comments": [{ "path": "src/app.js", "line": 12, "body": "Hardcoded secret" }] }
 ```
-`context` is `safemerge/sast` or `safemerge/deploy-gate`. `state` is `pending`, `success`, `failure`, or `error`. The notifier only accepts a full 40-character `sha`.
+`context` is `safemerge/sast` or `safemerge/deploy-gate`. `state` is `pending`, `success`, `failure`, or `error`. The notifier only accepts a full 40-character `sha`, and posts review comments only when `pr` is set.
 
-### Pentest exit codes (owner: Aniket)
+### Pentest task (owner: Shahana for the allowlist and results, Aniket for the gate)
+The pentest task only scans `http://<IPv4>:4000` inside `ALLOWED_TARGETS` (the VPC range, set by the deploy gate). Hostnames, public addresses, other ports, https, and an empty allowlist are refused, both in `run-scan.sh` and in the scanner's `/scan` routes. `FAIL_ON_FINDINGS=false` saves results but always exits 0.
+
 `scanners/pentest/run-scan.sh` exits with:
 
 | Exit code | Meaning | Gate result |
 |---|---|---|
-| 0 | Scan ran, no HIGH failures | Pass |
-| 1 | Scan ran, at least one result with status FAIL and severity HIGH | Block the production deploy (`failure`) |
-| 2 | Staging unreachable | `error` |
+| 0 | Scan ran, no HIGH failures | `success` |
+| 1 | Scan ran, at least one result with status FAIL and severity HIGH (or CRITICAL) | `failure`, production deploy blocked |
+| 2 | Staging unreachable, or the scan or saving its results failed | `error` |
 | 3 | Pentest server did not start | `error` |
+| 4 | Target refused by the allowlist | `error` |
 
 ### SAST scan record (owner: Srujan)
 The SAST worker saves one Scans item per scan:
@@ -97,23 +101,34 @@ The SAST worker saves one Scans item per scan:
 - `repo` + `scanKey` are the table keys. `scanKey` is `scanTime#scanId`, with `scanTime` in ISO 8601 UTC, so scans sort by time.
 - `repoPr` + `scanTime` feed the `byPr` index (latest scan for a PR).
 - `status` is `fail` if any HIGH finding, `pass` otherwise, and `error` if the scan itself broke.
+- `counts` keys are uppercase (`HIGH`, `MEDIUM`, `LOW`) for every scan type.
 - `ttl` is Unix time in seconds, set to now + 90 days.
 - Each finding in the S3 report keeps `ruleId`, `severity`, `file`, `line`, and the matched code line, which S2-4 uses for fingerprints.
 
 **Duplicate deliveries:** GitHub can deliver the same webhook more than once, and SQS can redeliver a message. The SAST worker claims each delivery with a conditional DynamoDB update on a marker item (`repo = "delivery"`, `scanKey = <deliveryId>`). The claim succeeds only if the marker does not exist, or if it is still `processing` and its lease (`leaseUntil`, 120 s) has expired, so a crashed attempt can be retried but two workers never scan at once. The marker holds `scanId` and `scanTime` (set once with `if_not_exists`), so a retry reuses them and writes the same Scans item instead of a second one. The marker is set to `done` only after the notifier call succeeds; a delivery that is `done` or still inside its lease is skipped. Markers expire after 7 days (`ttl`). The queue visibility timeout is 360 s, `maxReceiveCount` is 3, and the Lambda timeout is 60 s (batch size 1, `ReportBatchItemFailures`).
 
 ### Pentest scan record (owner: Srujan)
-Each deploy gate run saves one Scans item with `type = "PENTEST"`, `sha`, `status` (`pass`, `fail`, or `error`), per-test counts (`passed`, `failed`, `warnings`), and `reportKey`. It uses the same `repo`, `scanKey`, `scanId`, `scanTime`, and `ttl` fields as the SAST record, without `pr` or `repoPr`. The full JSON report goes to S3 at `reports/{repo}/{scanId}.json`.
+Each deploy gate run saves one Scans item with `type = "PENTEST"`, the full `sha`, `status` (`pass`, `fail`, or `error`), `counts` in the same uppercase format as SAST (FAIL results count by their severity, CRITICAL counts as `HIGH`, and WARNING results count as `LOW`), and `reportKey`. It uses the same `repo`, `scanKey`, `scanId`, `scanTime`, and `ttl` fields as the SAST record, without `pr` or `repoPr`. The full JSON report goes to S3 at `reports/{repo}/{scanId}.json`.
 
 ### DynamoDB tables (owner: Srujan)
 | Table | Partition key | Sort key | Main attributes |
 |---|---|---|---|
 | Repos | repo | none | severity threshold, staging allowlist, alert email |
-| Scans | repo | scanKey (scanTime#scanId) | type, sha, pr, status, severity counts, reportKey, ttl (90 days) |
+| Scans | repo | scanKey (scanTime#scanId) | type, sha, pr, status, counts, reportKey, ttl (90 days) |
 | Scans GSI `byPr` | repoPr (repo#pr) | scanTime | latest scan for a PR |
 | Findings | repo | findingKey (filePath#fingerprint) | ruleId, severity, line, open or fixed, firstSeenSha, lastSeenSha, fixedAt, ttl |
 
 Fingerprint = hash of rule ID + file path + normalized code line, without the line number, so moved code is not reported as new.
+
+### Dashboard API (owner: Shahana; login and authorizer: Srujan)
+Routes under `/api` on the dashboard's API Gateway, all behind the session authorizer:
+- `GET /api/whoami`: the signed-in user
+- `GET /api/repos/{owner}/{repo}/scans?days=30&type=sast`: recent scans, newest first
+- `GET /api/repos/{owner}/{repo}/trends?days=30`: daily `HIGH`/`MEDIUM`/`LOW` totals
+- `GET /api/repos/{owner}/{repo}/prs/{pr}/scans`: one PR's scans (`byPr` index)
+- `GET /api/repos/{owner}/{repo}/scans/{scanId}/report`: a 15-minute pre-signed report URL
+
+A request without a session cookie gets 401 from API Gateway, and an invalid or expired session gets 403. The authorizer rechecks the allowlist on every request and does not cache results.
 
 ### Other names
 | Item | Value | Owner |
@@ -131,6 +146,14 @@ Fingerprint = hash of rule ID + file path + normalized code line, without the li
 - Build images with `--platform linux/amd64`. Lambda images also need `--provenance=false`.
 - Each person tests in their own Learner Lab account with their own Terraform state. Only Srujan applies to production.
 - New image tags reach production through a pull request that updates the tag variable in `terraform/variables.tf`, then a manual apply. CI never runs `terraform apply`.
+- After a new lab session, refresh the repos' AWS secrets from the terminal (no copy and paste):
+  ```bash
+  for R in safemerge-cs6620/safemerge-demo-api safemerge-cs6620/safemerge; do
+    gh secret set AWS_ACCESS_KEY_ID     -R "$R" --body "$(aws configure get aws_access_key_id)"
+    gh secret set AWS_SECRET_ACCESS_KEY -R "$R" --body "$(aws configure get aws_secret_access_key)"
+    gh secret set AWS_SESSION_TOKEN     -R "$R" --body "$(aws configure get aws_session_token)"
+  done
+  ```
 - After testing, stop tasks or run `terraform destroy`, then end the lab session.
 - Buckets are created with CLI scripts in the repo (see `terraform/bootstrap/`).
 
@@ -142,13 +165,6 @@ Fingerprint = hash of rule ID + file path + normalized code line, without the li
 5. This file updated if an interface changed
 
 ## GitHub settings (not in Terraform)
-Demo repo branch protection on `main`:
-- Now: require a pull request with 1 approval.
-- Once the webhook, SAST worker, and notifier run in production: also require the `safemerge/sast` status check, with no bypassing.
-
-### Pentest allowlist and results (S2-2)
-The pentest task only scans http://<IPv4>:4000 inside ALLOWED_TARGETS (the VPC range, set by the deploy gate).
-Hostnames, public addresses, other ports, https, and an empty allowlist are refused, in run-scan.sh and in the scanner's /scan routes.
-Each run saves its report to S3 and a Scans item with type "PENTEST" (FAIL results count by severity, WARNING counts as low).
-Pentest task exit codes: 0 pass, 1 high findings (the gate fails), 2 scan or save error, 4 target refused.
-FAIL_ON_FINDINGS=false saves results but exits 0.
+- **safemerge** `main`: a pull request with 1 approval, and review from code owners (`.github/CODEOWNERS`: `terraform/` needs Srujan). Bypassing is allowed, so Srujan can merge his own terraform PRs after a teammate approves them.
+- **safemerge-demo-api** `main`: a pull request with 1 approval, the `safemerge/sast` status check, and the branch up to date before merging. No bypassing, not even for admins.
+- The demo repo webhook sends `pull_request` events (content type `application/json`) to the prod webhook URL, signed with `sm/webhook-secret`.

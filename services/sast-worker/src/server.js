@@ -3,6 +3,7 @@ import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
 import { processJob } from "./job.js";
 import { makeStore } from "./store.js";
+import { makeFindingsStore } from "./findings-store.js";
 import { makeGithub } from "./github.js";
 import { scanner, waitHealthy } from "./scanner.js";
 
@@ -25,7 +26,8 @@ const notifier = {
     if (r.FunctionError) throw new Error(`notifier failed: ${r.FunctionError}`);
   },
 };
-const deps = { store, github, scanner, notifier, dashboardUrl: env.DASHBOARD_URL };
+const findings = makeFindingsStore({ table: env.FINDINGS_TABLE });
+const deps = { store, github, scanner, notifier, findings, dashboardUrl: env.DASHBOARD_URL };
 
 async function handleEvent(event) {
   const failures = [];

@@ -26,3 +26,6 @@ variable "memory_mb" {
   type    = number
   default = 1024
 }
+
+# S2-4: the Findings table, for new vs existing vs fixed findings
+variable "findings_table_name" { type = string }

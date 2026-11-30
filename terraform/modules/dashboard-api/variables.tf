@@ -26,6 +26,5 @@ variable "reports_bucket" {
 
 variable "authorizer_id" {
   type        = string
-  default     = null
-  description = "Dashboard login authorizer. When set, every /api route requires a signed-in user."
+  description = "Dashboard login authorizer (required). Every /api route needs a signed-in user. Only a dev stack may pass null, on purpose."
 }

@@ -26,7 +26,7 @@ for (let i = 0; i < 40; i++) {
     repo: REPO, scanKey: `${scanTime}#${scanId}`, scanTime, scanId, type,
     sha: randomBytes(20).toString('hex'),
     status: high > 0 ? 'fail' : 'pass',
-    counts: { high, medium, low },
+    counts: { HIGH: high, MEDIUM: medium, LOW: low },
     ttl: Math.floor(now / 1000) + 90 * 86400,
   };
   if (type === 'SAST') {
@@ -37,7 +37,7 @@ for (let i = 0; i < 40; i++) {
     item.reportKey = `reports/${REPO}/${scanId}.json`;
     await s3.send(new PutObjectCommand({
       Bucket: bucket, Key: item.reportKey, ContentType: 'application/json',
-      Body: JSON.stringify({ scanId, repo: REPO, summary: { high, medium, low }, note: 'sample report' }, null, 2),
+      Body: JSON.stringify({ scanId, repo: REPO, summary: { HIGH: high, MEDIUM: medium, LOW: low }, note: 'sample report' }, null, 2),
     }));
     console.log('report for scanId', scanId);
   }

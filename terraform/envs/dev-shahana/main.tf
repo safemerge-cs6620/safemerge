@@ -59,4 +59,5 @@ module "dashboard_api" {
   api_execution_arn = module.dashboard.api_execution_arn
   scans_table       = module.data.scans_table
   reports_bucket    = module.reports.bucket_name
+  authorizer_id     = null # dev only: my test stack has no login
 }

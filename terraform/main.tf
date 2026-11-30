@@ -49,11 +49,49 @@ module "ecs" {
   pentest_image = "${module.ecr.repository_urls["safemerge-pentest"]}:${var.pentest_image_tag}"
 }
 
+# --- Stage 1: webhook -> SQS -> SAST worker -> notifier ---
+
+# Posts commit statuses and PR comments. Also turns DLQ messages into "error" statuses.
+module "notifier" {
+  source           = "./modules/notifier"
+  prefix           = local.prefix
+  lab_role_arn     = data.aws_iam_role.lab.arn
+  github_token_arn = module.secrets.github_token_arn
+  dlq_arn          = module.queues.scan_jobs_dlq_arn
+}
+
+# Public HTTPS endpoint for GitHub webhooks. Verifies the signature and queues scan jobs.
+module "webhook" {
+  source             = "./modules/webhook"
+  prefix             = local.prefix
+  lab_role_arn       = data.aws_iam_role.lab.arn
+  queue_url          = module.queues.scan_jobs_url
+  webhook_secret_arn = module.secrets.webhook_secret_arn
+  github_token_arn   = module.secrets.github_token_arn
+}
+
+# Runs the provided SAST scanner on each queued PR, saves results, calls the notifier.
+module "sast_worker" {
+  source                 = "./modules/sast-worker"
+  prefix                 = local.prefix
+  lab_role_arn           = data.aws_iam_role.lab.arn
+  queue_arn              = module.queues.scan_jobs_arn
+  ecr_repository_url     = module.ecr.repository_urls["safemerge-sast"]
+  image_tag              = var.sast_image_tag
+  scans_table_name       = module.data.scans_table
+  reports_bucket_name    = module.reports.bucket_name
+  github_token_secret_id = module.secrets.github_token_arn
+  notifier_function_name = module.notifier.function_name
+  dashboard_url          = module.dashboard.dashboard_url
+}
+
+# --- Stage 2: deploy gate ---
+
 module "deploy_gate" {
   source                 = "./modules/deploy-gate"
   prefix                 = local.prefix
   lab_role_arn           = data.aws_iam_role.lab.arn
-  notifier_function_name = "${local.prefix}-notifier"
+  notifier_function_name = module.notifier.function_name
   scans_table            = module.data.scans_table
   reports_bucket         = module.reports.bucket_name
   task_tags = {
@@ -65,6 +103,8 @@ module "deploy_gate" {
   # The gate looks up the cluster, security groups, and pentest task definition by name
   depends_on = [module.ecs]
 }
+
+# --- Dashboard ---
 
 module "dashboard" {
   source             = "./modules/dashboard"

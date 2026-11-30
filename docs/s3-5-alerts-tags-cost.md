@@ -1,6 +1,6 @@
 # S3-5: Alerts, tags and cost review
 
-Owner: Aniket Nandi. Date: 2026-11-30. Test environment: `terraform/envs/dev-aniket` (Learner Lab account 439576851058, us-east-1).
+Owner: Aniket Nandi. Date: 2026-11-30. Test environment: `terraform/envs/dev-aniket` (the dev-aniket Learner Lab account, us-east-1).
 
 ## 1. Alert latency
 
@@ -32,9 +32,15 @@ Evidence: screenshots `01` to `06` in the S3-5 evidence folder (subscription and
 **How it was checked:** `scripts/audit-tags.mjs` reads `terraform show -json` output, looks at `tags_all` on every managed resource, and exits non-zero if any taggable resource is missing a required tag. Run it with:
 
 ```
+# PowerShell
 terraform -chdir=terraform/envs/dev-aniket show -json | Out-File -Encoding utf8 state.json
+# macOS / Linux
+terraform -chdir=terraform/envs/dev-aniket show -json > state.json
+
 node scripts/audit-tags.mjs state.json
 ```
+
+`state.json` is a full dump of the Terraform state. It is listed in `.gitignore`; do not commit it.
 
 **Result for dev-aniket (19 managed resources):**
 
@@ -67,10 +73,10 @@ Resource types with no tag support (1): aws_sns_topic_subscription
 
 The estimate is at or below the proposal's $5 to $10 range.
 
-**Always-on check (prod Terraform, 2026-11-30):** searched `terraform/*.tf` and `terraform/modules/*/*.tf` for NAT gateways, load balancers, ECS services, RDS instances, VPC endpoints and Elastic IPs. None exist. The only matching resources are 3 DynamoDB tables, 1 ECS cluster and 4 Lambda functions, all billed by use. The main cost risks are a NAT Gateway (about $33 a month) or a Fargate task left running. The gate stops staging on every path, and the nightly cleanup Lambda (S3-4) stops tasks older than 1 hour.
+**Always-on check (prod Terraform, 2026-11-30):** searched `terraform/*.tf` and `terraform/modules/*/*.tf` for NAT gateways, load balancers, ECS services, RDS instances, VPC endpoints and Elastic IPs. None exist. The only matching resources are 3 DynamoDB tables, 1 ECS cluster and 4 Lambda functions (webhook, SAST worker, notifier and dashboard, all deployed in prod since Stage 1), all billed by use. The main cost risks are a NAT Gateway (about $33 a month) or a Fargate task left running. The gate stops staging on every path, and the nightly cleanup Lambda is planned (S3-4, not built yet) to stop tasks older than 1 hour.
 
-**Observed spend:** the Learner Lab budget showed **$10.7 of $50 used** on 2026-11-30. This is the total for the whole course account since the start of the term, covering every lab exercise as well as SafeMerge, so it cannot be attributed to SafeMerge or compared to a monthly figure.
+**Observed spend:** the dev-aniket Learner Lab budget showed **$10.7 of $50 used** on 2026-11-30, and Srujan reported **$32.9 of $50 used** for the prod account the same day. Both are totals for the whole course account since the start of the term, covering every lab exercise as well as SafeMerge, so neither can be attributed to SafeMerge or compared to a monthly figure.
 
-**What is not verified yet:** the estimate rests on assumed usage, and prod is not fully deployed. To measure real SafeMerge spend, record the budget figure again after prod is live and the S3-6 test run is finished. The difference from $10.7 is the measured cost of the test. Learner Lab only refreshes the figure every few hours, so read it the next day.
+**What is not verified yet:** the estimate rests on assumed usage. Prod is now live (Stages 1 and 2), so real spend can be measured: read the prod account's budget figure again after the S3-6 test run is finished. The difference from $32.9 is the measured cost of the test run. Learner Lab only refreshes the figure every few hours, so read it the next day. The $32.9 is high next to the $1.97 to $4.49 estimate; the prod account should be checked for resources left over from earlier labs (EC2 instances, NAT gateways, load balancers).
 
-**Assumptions to revisit:** the estimate counted 6 CloudWatch alarms at $0.10 each and a 15-minute canary Lambda. Neither was in Terraform at the time of the estimate. Update the figure if the final alarm count or canary interval changes.
+**Assumptions to revisit:** the estimate counted 6 CloudWatch alarms at $0.10 each and a 15-minute canary Lambda. Neither was in Terraform at the time of the estimate, and the canary and the S3-4 cleanup Lambda are still planned. Update the figure if the final alarm count or canary interval changes.

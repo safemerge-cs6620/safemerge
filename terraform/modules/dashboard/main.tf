@@ -1,6 +1,7 @@
-# Dashboard hosting and login. CloudFront and Cognito are blocked in Learner Lab, so the
-# page is served by a Lambda behind an API Gateway HTTP API (public HTTPS URL), and the
-# Lambda handles GitHub OAuth login itself with a signed session cookie.
+# Dashboard hosting, login, and API authorization. CloudFront and Cognito are blocked in
+# Learner Lab, so the page is served by a Lambda behind an API Gateway HTTP API (public
+# HTTPS URL). The same Lambda handles GitHub OAuth login and acts as the authorizer for
+# every /api route.
 
 data "archive_file" "dashboard" {
   type        = "zip"
@@ -60,6 +61,29 @@ resource "aws_apigatewayv2_route" "auth" {
   target    = "integrations/${aws_apigatewayv2_integration.dashboard.id}"
 }
 
+# Checks the signed sm_session cookie before every protected /api route.
+# A request with no Cookie header gets 401 without calling the Lambda.
+# No caching, so signing out or leaving the allowlist takes effect immediately.
+resource "aws_apigatewayv2_authorizer" "session" {
+  api_id                            = aws_apigatewayv2_api.dashboard.id
+  name                              = "${var.prefix}-session"
+  authorizer_type                   = "REQUEST"
+  authorizer_uri                    = aws_lambda_function.dashboard.invoke_arn
+  authorizer_payload_format_version = "2.0"
+  enable_simple_responses           = true
+  identity_sources                  = ["$request.header.Cookie"]
+  authorizer_result_ttl_in_seconds  = 0
+}
+
+# Who is signed in. Protected by the authorizer; also a simple way to test it.
+resource "aws_apigatewayv2_route" "whoami" {
+  api_id             = aws_apigatewayv2_api.dashboard.id
+  route_key          = "GET /api/whoami"
+  target             = "integrations/${aws_apigatewayv2_integration.dashboard.id}"
+  authorization_type = "CUSTOM"
+  authorizer_id      = aws_apigatewayv2_authorizer.session.id
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.dashboard.id
   name        = "$default"
@@ -72,6 +96,7 @@ resource "aws_apigatewayv2_stage" "default" {
   }
 }
 
+# Covers both normal requests and authorizer calls (both come from this API)
 resource "aws_lambda_permission" "apigw" {
   statement_id  = "AllowApiGatewayInvoke"
   action        = "lambda:InvokeFunction"

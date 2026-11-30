@@ -17,4 +17,7 @@ node_modules/
 *~
 .build/
 c3x-usage.yml
+
+# Terraform state dumps (full state, may contain secrets)
+state.json
 *.auto.tfvars

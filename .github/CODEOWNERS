@@ -1,0 +1,9 @@
+# Who must review changes, enforced by "Require review from Code Owners" on main.
+# When several lines match a file, the LAST matching line wins.
+
+# Production infrastructure: Srujan applies it to prod, so Srujan reviews it.
+/terraform/ @srujan-codes
+
+# Personal test environments: each person owns their own.
+/terraform/envs/dev-aniket/ @aniketnandi
+/terraform/envs/dev-shahana/ @shahana-neu

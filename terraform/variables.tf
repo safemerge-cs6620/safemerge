@@ -16,12 +16,12 @@ variable "demo_image_tag" {
 
 variable "pentest_image_tag" {
   type        = string
-  default     = "c92c46c"
+  default     = "dab5b9d"
   description = "safemerge-pentest image tag, printed by the scanner image workflow"
 }
 
 variable "sast_image_tag" {
   type        = string
-  default     = "c92c46c"
+  default     = "9f3e80b"
   description = "safemerge-sast image tag, printed by the scanner image workflow"
 }

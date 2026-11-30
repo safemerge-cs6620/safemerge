@@ -27,10 +27,12 @@ export function sinceIso(days, now = Date.now()) {
   return new Date(now - days * DAY_MS).toISOString();
 }
 
-// Severity counts: top-level high/medium/low, or nested under counts or summary.
+// Severity counts HIGH/MEDIUM/LOW (the scan record format), top-level or under counts or summary.
+// Lowercase is still read, for older records.
 export function counts(item) {
   const src = item.counts || item.summary || item;
-  return { high: Number(src.high || 0), medium: Number(src.medium || 0), low: Number(src.low || 0) };
+  const n = (upper, lower) => Number(src[upper] ?? src[lower] ?? 0);
+  return { HIGH: n('HIGH', 'high'), MEDIUM: n('MEDIUM', 'medium'), LOW: n('LOW', 'low') };
 }
 
 // Hide table keys from the response, and say whether a report exists.
@@ -51,12 +53,12 @@ export function dailyTrends(items) {
   const byDay = new Map();
   for (const item of items) {
     const day = (item.scanTime || item.scanKey || '').slice(0, 10);
-    const row = byDay.get(day) || { day, scans: 0, high: 0, medium: 0, low: 0 };
+    const row = byDay.get(day) || { day, scans: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
     const c = counts(item);
     row.scans += 1;
-    row.high += c.high;
-    row.medium += c.medium;
-    row.low += c.low;
+    row.HIGH += c.HIGH;
+    row.MEDIUM += c.MEDIUM;
+    row.LOW += c.LOW;
     byDay.set(day, row);
   }
   return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));

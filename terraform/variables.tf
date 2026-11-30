@@ -22,6 +22,6 @@ variable "pentest_image_tag" {
 
 variable "sast_image_tag" {
   type        = string
-  default     = "dab5b9d"
+  default     = "9f3e80b"
   description = "safemerge-sast image tag, printed by the scanner image workflow"
 }

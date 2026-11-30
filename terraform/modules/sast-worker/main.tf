@@ -19,6 +19,7 @@ resource "aws_lambda_function" "worker" {
       GITHUB_TOKEN_SECRET_ID = var.github_token_secret_id
       NOTIFIER_FUNCTION_NAME = var.notifier_function_name
       DASHBOARD_URL          = var.dashboard_url
+      FINDINGS_TABLE         = var.findings_table_name
     }
   }
 

@@ -104,6 +104,8 @@ The SAST worker saves one Scans item per scan:
 - `counts` keys are uppercase (`HIGH`, `MEDIUM`, `LOW`) for every scan type.
 - `ttl` is Unix time in seconds, set to now + 90 days.
 - Each finding in the S3 report keeps `ruleId`, `severity`, `file`, `line`, and the matched code line, which S2-4 uses for fingerprints.
+- `summary` is `{ new, existing, fixed }` (S2-4). PR comments are posted only for new findings, HIGH first; the scan still fails while any HIGH is open in the changed files, new or existing.
+- The Findings table holds one item per fingerprint (`findingKey` = `<file>#<fingerprint>`), with `status` `open` or `fixed`, `firstSeenSha`, `lastSeenSha`, and `fixedAt`. A finding in a deleted file, or the old path of a renamed file, is marked fixed. The table is updated only after the status is posted, so a retry still sees new findings as new.
 
 **Duplicate deliveries:** GitHub can deliver the same webhook more than once, and SQS can redeliver a message. The SAST worker claims each delivery with a conditional DynamoDB update on a marker item (`repo = "delivery"`, `scanKey = <deliveryId>`). The claim succeeds only if the marker does not exist, or if it is still `processing` and its lease (`leaseUntil`, 120 s) has expired, so a crashed attempt can be retried but two workers never scan at once. The marker holds `scanId` and `scanTime` (set once with `if_not_exists`), so a retry reuses them and writes the same Scans item instead of a second one. The marker is set to `done` only after the notifier call succeeds; a delivery that is `done` or still inside its lease is skipped. Markers expire after 7 days (`ttl`). The queue visibility timeout is 360 s, `maxReceiveCount` is 3, and the Lambda timeout is 60 s (batch size 1, `ReportBatchItemFailures`).
 

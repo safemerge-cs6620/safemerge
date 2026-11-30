@@ -1,4 +1,6 @@
-// SafeMerge dashboard: serves the page and handles GitHub OAuth login.
+// SafeMerge dashboard: serves the page, handles GitHub OAuth login, and acts as the
+// API Gateway Lambda authorizer for /api routes. One function owns sessions: it issues
+// them at login and checks them on every API call.
 // CloudFront and Cognito are blocked in Learner Lab, so this Lambda sits behind
 // API Gateway (HTTPS) and does the login itself with a signed session cookie.
 import crypto from 'node:crypto';
@@ -44,7 +46,15 @@ export function verify(token, key) {
   }
 }
 
-// --- Cookies (API Gateway payload v2 sends them as an array) ---
+// A valid signature is not enough: the user must still be on the allowlist,
+// so removing someone from ALLOWED_USERS ends their session right away.
+async function currentUser(event) {
+  const { sessionKey } = await getSecrets();
+  const session = verify(getCookie(event, 'sm_session'), sessionKey);
+  return session && ALLOWED.has(session.sub) ? session.sub : null;
+}
+
+// --- Cookies (API Gateway payload v2 sends them as an array, for requests and authorizers) ---
 function getCookie(event, name) {
   for (const c of event.cookies || []) {
     const i = c.indexOf('=');
@@ -65,6 +75,12 @@ const SECURITY_HEADERS = {
 };
 
 const escape = (s) => String(s).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+const json = (statusCode, body) => ({
+  statusCode,
+  headers: { 'content-type': 'application/json', ...SECURITY_HEADERS },
+  body: JSON.stringify(body),
+});
 
 function page(content, statusCode = 200, cookies = []) {
   return {
@@ -100,11 +116,22 @@ const redirect = (location, cookies = []) => ({
   body: '',
 });
 
+// --- API Gateway Lambda authorizer (payload 2.0, simple responses) ---
+// Called before every protected /api route. Fails closed: any error means "not authorized".
+async function authorize(event) {
+  try {
+    const user = await currentUser(event);
+    return user ? { isAuthorized: true, context: { user } } : { isAuthorized: false };
+  } catch (err) {
+    console.error('authorizer error', err.message);
+    return { isAuthorized: false };
+  }
+}
+
 // --- Routes ---
 async function home(event) {
-  const { sessionKey } = await getSecrets();
-  const session = verify(getCookie(event, 'sm_session'), sessionKey);
-  if (!session) {
+  const user = await currentUser(event);
+  if (!user) {
     return page(`
       <header><div><h1>SafeMerge</h1><span class="muted">Security from pull request to production</span></div></header>
       <main><div class="card">
@@ -116,12 +143,18 @@ async function home(event) {
   return page(`
     <header>
       <div><h1>SafeMerge</h1><span class="muted">Security from pull request to production</span></div>
-      <div class="muted">Signed in as ${escape(session.sub)} &middot; <a href="/logout">Sign out</a></div>
+      <div class="muted">Signed in as ${escape(user)} &middot; <a href="/logout">Sign out</a></div>
     </header>
     <main><div class="card">
       <h2>Dashboard</h2>
       <p class="muted">Scan history and trends will appear here.</p>
     </div></main>`);
+}
+
+// Protected by the authorizer: API Gateway only calls this if authorize() allowed it
+function whoami(event) {
+  const user = event.requestContext?.authorizer?.lambda?.user;
+  return json(200, { user });
 }
 
 async function login(event) {
@@ -178,11 +211,15 @@ async function callback(event) {
 }
 
 export const handler = async (event) => {
+  // API Gateway authorizer calls have type REQUEST and a routeArn, not a normal request path
+  if (event.type === 'REQUEST' && event.routeArn) return authorize(event);
+
   try {
     switch (event.rawPath) {
       case '/login': return await login(event);
       case '/callback': return await callback(event);
       case '/logout': return redirect('/', [setCookie('sm_session', '', 0)]);
+      case '/api/whoami': return whoami(event);
       default: return await home(event);
     }
   } catch (err) {

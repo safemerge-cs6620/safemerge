@@ -73,3 +73,7 @@ output "deploy_gate_name" {
 output "dashboard_url" {
   value = module.dashboard.dashboard_url
 }
+
+output "webhook_url" {
+  value = module.webhook.webhook_url
+}

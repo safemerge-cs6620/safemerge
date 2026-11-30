@@ -24,6 +24,7 @@ SafeMerge is a security platform for software teams that use AI coding assistant
 | Session credentials | Expire every few hours | After each new session, update `~/.aws/credentials`, then set the GitHub Actions secrets with `gh secret set` (see Conventions) |
 | S3 bucket creation in Terraform | Blocked (object lock read is denied) | Create buckets with a CLI script, then manage their settings in Terraform |
 | Lab resets | Can delete everything in the account | Every resource must be in Terraform or a script, so it can be rebuilt |
+| Lambda SQS triggers | Found disabled (`USER_INITIATED`) after a session ended, most likely by Learner Lab. While off, PRs stay `pending` and DLQ messages are not handled. | Check the two triggers at the start of every session and re-enable them with a targeted apply (see Conventions) |
 
 Region: us-east-1.
 
@@ -155,6 +156,12 @@ A request without a session cookie gets 401 from API Gateway, and an invalid or 
     gh secret set AWS_SECRET_ACCESS_KEY -R "$R" --body "$(aws configure get aws_secret_access_key)"
     gh secret set AWS_SESSION_TOKEN     -R "$R" --body "$(aws configure get aws_session_token)"
   done
+  ```
+- Then check that both SQS triggers are `Enabled`, especially before a demo:
+  ```bash
+  aws lambda list-event-source-mappings --query 'EventSourceMappings[].[FunctionArn,State]' --output table
+  # If either says Disabled, run this from terraform/:
+  terraform apply -var="env=prod" -var="owner=srujan" -target=module.notifier.aws_lambda_event_source_mapping.dlq -target=module.sast_worker.aws_lambda_event_source_mapping.queue
   ```
 - After testing, stop tasks or run `terraform destroy`, then end the lab session.
 - Buckets are created with CLI scripts in the repo (see `terraform/bootstrap/`).

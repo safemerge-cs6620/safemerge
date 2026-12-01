@@ -8,6 +8,10 @@
 # Status: before it ends, the gate posts the safemerge/deploy-gate commit status through the
 #         notifier (var.notifier_function_name): success for exit 0, failure for exit 1 (HIGH
 #         finding), error for anything else. commitSha must be the full 40-character sha.
+# Nightly: when "mode" is "nightly" the gate posts no commit status at all (so a nightly run can
+#         never start a production deploy). The execution still ends the same way, so a failed
+#         nightly run is still counted by the ExecutionsFailed alarm. The pentest saves its own
+#         result either way.
 
 data "aws_region" "current" {}
 
@@ -74,10 +78,8 @@ locals {
   # Link to this execution in the Step Functions console, sent as the status target URL
   execution_url = "States.Format('https://console.aws.amazon.com/states/home?region=${data.aws_region.current.name}#/v2/executions/details/{}', $$.Execution.Id)"
 
-  # One state per commit status the gate can post. Every one calls the notifier with the
-  # same input shape and then moves on to "next". If the call fails, "on_error" is used,
-  # so the execution still ends in its original result.
-  notify_states = { for name, cfg in {
+  # One entry per commit status the gate can post. Each becomes two states (see notify_states).
+  notify_configs = {
     NotifyPassed = {
       state       = "success"
       description = "Pentest passed on staging"
@@ -114,35 +116,56 @@ locals {
       next        = "StagingStopped"
       on_error    = "StagingStopped"
     }
-    } : name => {
-    Type           = "Task"
-    Resource       = "arn:aws:states:::lambda:invoke"
-    TimeoutSeconds = 30
-    Parameters = {
-      FunctionName = var.notifier_function_name
-      Payload = {
-        "repo.$"      = "$.repo"
-        "sha.$"       = "$.commitSha"
-        context       = "safemerge/deploy-gate"
-        state         = cfg.state
-        description   = cfg.description
-        "targetUrl.$" = local.execution_url
+  }
+
+  # Each entry above gives two states with the same next step:
+  #   <name>      a Choice. Nightly runs go straight to "next", so no status is posted.
+  #               Everything else (including a missing mode) goes to <name>Post.
+  #   <name>Post  calls the notifier with the same input shape and then moves on to "next".
+  #               If the call fails, "on_error" is used, so the execution still ends in its
+  #               original result.
+  notify_states = merge(
+    { for name, cfg in local.notify_configs : name => {
+      Type = "Choice"
+      Choices = [{
+        And = [
+          { Variable = "$.mode", IsPresent = true },
+          { Variable = "$.mode", StringEquals = "nightly" },
+        ]
+        Next = cfg.next
+      }]
+      Default = "${name}Post"
+    } },
+    { for name, cfg in local.notify_configs : "${name}Post" => {
+      Type           = "Task"
+      Resource       = "arn:aws:states:::lambda:invoke"
+      TimeoutSeconds = 30
+      Parameters = {
+        FunctionName = var.notifier_function_name
+        Payload = {
+          "repo.$"      = "$.repo"
+          "sha.$"       = "$.commitSha"
+          context       = "safemerge/deploy-gate"
+          state         = cfg.state
+          description   = cfg.description
+          "targetUrl.$" = local.execution_url
+        }
       }
-    }
-    Retry = [{
-      ErrorEquals     = ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"]
-      IntervalSeconds = 2
-      MaxAttempts     = 3
-      BackoffRate     = 2
-    }]
-    ResultPath = null
-    Catch = [{
-      ErrorEquals = ["States.ALL"]
-      ResultPath  = "$.notifyError"
-      Next        = cfg.on_error
-    }]
-    Next = cfg.next
-  } }
+      Retry = [{
+        ErrorEquals     = ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"]
+        IntervalSeconds = 2
+        MaxAttempts     = 3
+        BackoffRate     = 2
+      }]
+      ResultPath = null
+      Catch = [{
+        ErrorEquals = ["States.ALL"]
+        ResultPath  = "$.notifyError"
+        Next        = cfg.on_error
+      }]
+      Next = cfg.next
+    } },
+  )
 }
 
 resource "aws_sfn_state_machine" "gate" {
@@ -174,9 +197,9 @@ resource "aws_sfn_state_machine" "gate" {
             OperatingSystemFamily = "LINUX"
           }
           ContainerDefinitions = [{
-            Name        = "staging"
-            "Image.$"   = "$.image"
-            Essential   = true
+            Name      = "staging"
+            "Image.$" = "$.image"
+            Essential = true
             PortMappings = [{
               ContainerPort = 4000
               Protocol      = "tcp"
@@ -211,11 +234,11 @@ resource "aws_sfn_state_machine" "gate" {
         Resource       = "arn:aws:states:::aws-sdk:ecs:runTask"
         TimeoutSeconds = 60
         Parameters = {
-          Cluster           = local.cluster_arn
+          Cluster            = local.cluster_arn
           "TaskDefinition.$" = "$.stagingDefinition.arn"
-          LaunchType        = "FARGATE"
-          Count             = 1
-          PropagateTags     = "TASK_DEFINITION"
+          LaunchType         = "FARGATE"
+          Count              = 1
+          PropagateTags      = "TASK_DEFINITION"
           NetworkConfiguration = {
             AwsvpcConfiguration = {
               Subnets        = local.subnet_ids
@@ -320,7 +343,7 @@ resource "aws_sfn_state_machine" "gate" {
           Overrides = {
             ContainerOverrides = [{
               Name = "pentest"
-               Environment = [
+              Environment = [
                 {
                   Name      = "TARGET_URL"
                   "Value.$" = "States.Format('http://{}:4000', $.described.Tasks[0].Containers[0].NetworkInterfaces[0].PrivateIpv4Address)"

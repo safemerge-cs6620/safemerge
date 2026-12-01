@@ -61,3 +61,68 @@ module "dashboard_api" {
   reports_bucket    = module.reports.bucket_name
   authorizer_id     = null # dev only: my test stack has no login
 }
+
+module "monitoring" {
+  source      = "../../modules/monitoring"
+  prefix      = "sm-dev"
+  alert_email = var.alert_email
+  lambda_functions = {
+    webhook       = module.webhook.function_name
+    notifier      = module.notifier.function_name
+    dashboard_api = module.dashboard_api.function_name
+    nightly       = module.nightly.nightly_function_name
+    cleanup       = module.nightly.cleanup_function_name
+  }
+  scan_queue_name = element(split(":", module.queues.scan_jobs_arn), 5)
+  dlq_name        = element(split(":", module.queues.scan_jobs_dlq_arn), 5)
+}
+
+# ---------- Dev only (S3-4 testing): stand-ins for the real gate's resources ----------
+
+resource "aws_ecs_cluster" "dev" {
+  name = "sm-dev-cluster"
+}
+
+resource "aws_ecr_repository" "demo_api" {
+  name         = "demo-api"
+  force_delete = true
+}
+
+# Stub gate: records the nightly input and succeeds, so the trigger can be tested without staging
+resource "aws_sfn_state_machine" "gate_stub" {
+  name     = "sm-dev-deploy-gate-stub"
+  role_arn = data.aws_iam_role.lab.arn
+  definition = jsonencode({
+    Comment = "Dev stub of the deploy gate: records its input, then succeeds"
+    StartAt = "Done"
+    States  = { Done = { Type = "Pass", End = true } }
+  })
+}
+
+# A long-running task in the staging family, to test the cleanup
+resource "aws_ecs_task_definition" "leftover" {
+  family                   = "sm-dev-staging"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "256"
+  memory                   = "512"
+  execution_role_arn       = data.aws_iam_role.lab.arn
+  task_role_arn            = data.aws_iam_role.lab.arn
+  container_definitions = jsonencode([{
+    name      = "staging"
+    image     = "public.ecr.aws/docker/library/busybox:latest"
+    command   = ["sleep", "3600"]
+    essential = true
+  }])
+}
+
+module "nightly" {
+  source            = "../../modules/nightly"
+  prefix            = "sm-dev"
+  lab_role_arn      = data.aws_iam_role.lab.arn
+  demo_repo         = "safemerge-cs6620/safemerge-demo-api"
+  state_machine_arn = aws_sfn_state_machine.gate_stub.arn
+  github_token_arn  = module.secrets.github_token_arn
+  # Dev only: short age so the cleanup test does not take an hour
+  cleanup_max_age_minutes = 2
+}

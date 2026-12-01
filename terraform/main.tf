@@ -115,3 +115,15 @@ module "dashboard" {
   session_secret_arn = module.secrets.session_secret_arn
   allowed_users      = "srujan-codes,shahana-neu,aniketnandi"
 }
+
+# Scan data for the dashboard: /api/repos/... routes on the dashboard's API, behind the login authorizer
+module "dashboard_api" {
+  source            = "./modules/dashboard-api"
+  prefix            = local.prefix
+  lab_role_arn      = data.aws_iam_role.lab.arn
+  api_id            = module.dashboard.api_id
+  api_execution_arn = module.dashboard.api_execution_arn
+  scans_table       = module.data.scans_table
+  reports_bucket    = module.reports.bucket_name
+  authorizer_id     = module.dashboard.authorizer_id
+}

@@ -84,3 +84,23 @@ resource "aws_cloudwatch_metric_alarm" "deploy_gate_failed" {
   alarm_actions       = local.actions
   ok_actions          = local.actions
 }
+
+# Failed scan jobs are sitting unread in the dead-letter queue, for example when the
+# notifier's DLQ trigger is disabled. PRs then stay pending instead of showing an error.
+# scan_jobs_failing covers the opposite case: the trigger is on and removes messages within
+# seconds, so this metric may never see them. Together they cover both.
+resource "aws_cloudwatch_metric_alarm" "dlq_backlog" {
+  alarm_name          = "${var.prefix}-scan-jobs-dlq-backlog"
+  alarm_description   = "Failed scan jobs are waiting unread in the dead-letter queue. Check that the notifier's DLQ trigger is enabled."
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = var.dlq_name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.actions
+  ok_actions          = local.actions
+}

@@ -4,11 +4,13 @@
 *.tfstate.*
 *.tfplan
 
-# Real environment settings (only commit .example versions)
-terraform/envs/*/backend.hcl
-terraform/envs/*/*.tfvars
+# Real environment settings, anywhere in the repo (production runs from terraform/ itself).
+# Only .example versions are committed.
+backend.hcl
+*.tfvars
+!*.tfvars.example
 
-# Node.js dependencies (reinstalled with npm install)
+# Node.js dependencies (reinstalled with npm ci)
 node_modules/
 
 # Secrets and system files
@@ -20,3 +22,6 @@ c3x-usage.yml
 
 # Terraform state dumps (full state, may contain secrets)
 state.json
+
+# Output of test invokes (aws lambda invoke ... out.json)
+out.json

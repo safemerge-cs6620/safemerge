@@ -54,7 +54,7 @@ The SAST worker lists the PR's changed files itself, so the webhook replies with
 { "repo": "safemerge-cs6620/safemerge-demo-api", "commitSha": "abc123",
   "image": "<account>.dkr.ecr.us-east-1.amazonaws.com/demo-api:abc123", "mode": "deploy" }
 ```
-`mode` is `deploy` or `nightly`. A `nightly` run posts no commit status, so it can never start a production deploy. It still ends `FAILED` when the pentest fails or errors, so the failure alarm emails the team, and the pentest still saves its own result.
+`mode` is `deploy` or `nightly`.
 
 `commitSha` is the full 40-character `GITHUB_SHA`, because the notifier only accepts a full sha. The image tag stays the 7-character short sha. The demo repo's workflow starts the gate after pushing the image. The gate posts the `safemerge/deploy-gate` commit status itself through the notifier: `success` when the pentest exits 0 and staging is stopped, `failure` when it exits 1, and `error` for anything else (exit 2, 3 or 4, staging not healthy, a teardown or Step Functions error). The demo repo's production deploy job runs only on a `success` status for the commit at the head of `main`.
 

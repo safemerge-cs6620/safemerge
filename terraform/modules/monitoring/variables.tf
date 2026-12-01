@@ -32,3 +32,9 @@ variable "state_machine_arn" {
   default     = null
   description = "Deploy gate state machine. When set, failed gate runs send an alert."
 }
+
+variable "enable_deploy_gate_alarm" {
+  type        = bool
+  default     = false
+  description = "Create the deploy-gate-failed alarm. Set to true together with state_machine_arn. A bool, because count must be known at plan time, and the ARN is not known when the gate is created in the same apply."
+}

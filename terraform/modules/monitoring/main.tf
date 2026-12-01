@@ -69,7 +69,14 @@ resource "aws_cloudwatch_metric_alarm" "scan_jobs_waiting" {
 # A deploy gate run failed: high pentest findings, or staging did not start.
 # The production deploy did not run.
 resource "aws_cloudwatch_metric_alarm" "deploy_gate_failed" {
-  count               = var.state_machine_arn == null ? 0 : 1
+  count               = var.enable_deploy_gate_alarm ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition     = var.state_machine_arn != null
+      error_message = "enable_deploy_gate_alarm is true, so state_machine_arn must be set."
+    }
+  }
   alarm_name          = "${var.prefix}-deploy-gate-failed"
   alarm_description   = "A deploy gate run failed, so the production deploy did not run. Check the Step Functions execution."
   namespace           = "AWS/States"

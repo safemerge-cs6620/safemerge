@@ -1,6 +1,6 @@
 # Build from the repository root:
 #   docker build --platform linux/amd64 --provenance=false -f services/sast-worker/Dockerfile -t sast-worker .
-FROM node:20-alpine
+FROM node:22-alpine
 COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
 ENV AWS_LWA_PORT=8080 \
     AWS_LWA_READINESS_CHECK_PATH=/ready \

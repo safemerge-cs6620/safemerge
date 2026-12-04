@@ -17,7 +17,7 @@ resource "aws_cloudwatch_log_group" "dashboard" {
 resource "aws_lambda_function" "dashboard" {
   function_name    = "${var.prefix}-dashboard"
   role             = var.lab_role_arn
-  runtime          = "nodejs20.x"
+  runtime          = "nodejs22.x"
   handler          = "index.handler"
   filename         = data.archive_file.dashboard.output_path
   source_code_hash = data.archive_file.dashboard.output_base64sha256

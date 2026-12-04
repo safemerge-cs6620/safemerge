@@ -1,4 +1,4 @@
-# Zip the handler. It has no npm dependencies (AWS SDK v3 is in the Node 20 runtime).
+# Zip the handler. It has no npm dependencies (AWS SDK v3 is in the Node 22 runtime).
 data "archive_file" "webhook" {
   type        = "zip"
   source_file = "${path.module}/../../../services/webhook/index.mjs"
@@ -13,7 +13,7 @@ resource "aws_cloudwatch_log_group" "webhook" {
 resource "aws_lambda_function" "webhook" {
   function_name    = "${var.prefix}-webhook"
   role             = var.lab_role_arn
-  runtime          = "nodejs20.x"
+  runtime          = "nodejs22.x"
   handler          = "index.handler"
   filename         = data.archive_file.webhook.output_path
   source_code_hash = data.archive_file.webhook.output_base64sha256
